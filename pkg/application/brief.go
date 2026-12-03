@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/felixgeelhaar/roady/pkg/domain/planning"
 	"github.com/felixgeelhaar/roady/pkg/domain/project"
@@ -40,22 +41,26 @@ type TaskBrief struct {
 
 // BriefTask is the task the brief is about.
 type BriefTask struct {
-	ID        string          `json:"id"`
-	Title     string          `json:"title"`
-	Status    string          `json:"status"`
-	Priority  string          `json:"priority,omitempty"`
-	Why       string          `json:"why,omitempty"`
-	Source    string          `json:"source,omitempty"`
-	Check     *planning.Check `json:"check,omitempty"`
-	DependsOn []BriefRef      `json:"depends_on,omitempty"`
-	Unblocks  []string        `json:"unblocks,omitempty"`
+	ID        string           `json:"id"`
+	Title     string           `json:"title"`
+	Status    string           `json:"status"`
+	Priority  string           `json:"priority,omitempty"`
+	DueDate   planning.DueDate `json:"due_date,omitempty"`
+	DueStatus string           `json:"due_status,omitempty"`
+	Why       string           `json:"why,omitempty"`
+	Source    string           `json:"source,omitempty"`
+	Check     *planning.Check  `json:"check,omitempty"`
+	DependsOn []BriefRef       `json:"depends_on,omitempty"`
+	Unblocks  []string         `json:"unblocks,omitempty"`
 }
 
 // BriefRef names another task in the brief.
 type BriefRef struct {
-	ID     string `json:"id"`
-	Title  string `json:"title,omitempty"`
-	Status string `json:"status,omitempty"`
+	ID        string           `json:"id"`
+	Title     string           `json:"title,omitempty"`
+	Status    string           `json:"status,omitempty"`
+	DueDate   planning.DueDate `json:"due_date,omitempty"`
+	DueStatus string           `json:"due_status,omitempty"`
 }
 
 // briefWhyLimit bounds the description so a brief stays within a small token
@@ -65,6 +70,11 @@ const briefWhyLimit = 400
 // Brief builds the brief for owner: their in-progress task if they have one,
 // otherwise the ready task they should start next.
 func (s *TaskService) Brief(ctx context.Context, owner string) (*TaskBrief, error) {
+	return s.BriefWithDueOrder(ctx, owner, false)
+}
+
+// BriefWithDueOrder can put the earliest deadlines first among ready tasks.
+func (s *TaskService) BriefWithDueOrder(ctx context.Context, owner string, sortDue bool) (*TaskBrief, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -101,6 +111,9 @@ func (s *TaskService) Brief(ctx context.Context, owner string) (*TaskBrief, erro
 	brief.Ready = len(ready)
 	sortByPriority(mine)
 	sortByPriority(ready)
+	if sortDue {
+		project.SortByDue(ready, time.Local)
+	}
 
 	var focus *project.TaskSummary
 	switch {
@@ -111,13 +124,13 @@ func (s *TaskService) Brief(ctx context.Context, owner string) (*TaskBrief, erro
 			brief.AlsoActive = append(brief.AlsoActive, BriefRef{ID: other.ID, Title: other.Title})
 		}
 		if len(ready) > 0 {
-			brief.Next = &BriefRef{ID: ready[0].ID, Title: ready[0].Title}
+			brief.Next = &BriefRef{ID: ready[0].ID, Title: ready[0].Title, DueDate: ready[0].DueDate, DueStatus: ready[0].DueStatus}
 		}
 	case len(ready) > 0:
 		brief.Mode = "suggested"
 		focus = &ready[0]
 		if len(ready) > 1 {
-			brief.Next = &BriefRef{ID: ready[1].ID, Title: ready[1].Title}
+			brief.Next = &BriefRef{ID: ready[1].ID, Title: ready[1].Title, DueDate: ready[1].DueDate, DueStatus: ready[1].DueStatus}
 		}
 	default:
 		brief.Mode = "none"
@@ -126,12 +139,14 @@ func (s *TaskService) Brief(ctx context.Context, owner string) (*TaskBrief, erro
 	if focus != nil {
 		task, _ := findTask(plan, focus.ID)
 		bt := &BriefTask{
-			ID:       focus.ID,
-			Title:    focus.Title,
-			Status:   string(focus.Status),
-			Priority: string(focus.Priority),
-			Why:      truncateRunes(strings.TrimSpace(task.Description), briefWhyLimit),
-			Check:    task.Check,
+			ID:        focus.ID,
+			Title:     focus.Title,
+			Status:    string(focus.Status),
+			Priority:  string(focus.Priority),
+			DueDate:   focus.DueDate,
+			DueStatus: focus.DueStatus,
+			Why:       truncateRunes(strings.TrimSpace(task.Description), briefWhyLimit),
+			Check:     task.Check,
 		}
 		if !task.Source.IsZero() {
 			bt.Source = fmt.Sprintf("%s:%d", task.Source.Doc, task.Source.Line)
@@ -215,6 +230,9 @@ func (b *TaskBrief) render() string {
 		fmt.Fprintf(&w, ", %s", t.Priority)
 	}
 	fmt.Fprintf(&w, "] %s\n", t.Title)
+	if label := t.DueDate.Label(t.DueStatus); label != "" {
+		fmt.Fprintf(&w, "%s\n", label)
+	}
 	if t.Why != "" {
 		fmt.Fprintf(&w, "Why: %s\n", t.Why)
 	}
@@ -265,7 +283,11 @@ func (b *TaskBrief) render() string {
 		fmt.Fprintf(&w, "Also in progress for you: %s\n", strings.Join(ids, ", "))
 	}
 	if b.Next != nil {
-		fmt.Fprintf(&w, "Then: %s — %s\n", b.Next.ID, b.Next.Title)
+		fmt.Fprintf(&w, "Then: %s — %s", b.Next.ID, b.Next.Title)
+		if label := b.Next.DueDate.Label(b.Next.DueStatus); label != "" {
+			fmt.Fprintf(&w, " — %s", label)
+		}
+		w.WriteByte('\n')
 	}
 	for _, r := range b.Rules {
 		fmt.Fprintf(&w, "- %s\n", r)

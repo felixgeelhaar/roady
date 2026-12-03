@@ -71,6 +71,53 @@ func TestMCPApproveAsksTheUserOnTheWire(t *testing.T) {
 	}
 }
 
+func TestMCPApproveTimesOutWhenClientDoesNotAnswer(t *testing.T) {
+	bin := roadyBinary(t)
+	dir := pendingPlanProject(t, bin)
+	srv := startMCP(t, bin, dir)
+	srv.send(t, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
+		"protocolVersion": "2025-11-25",
+		"clientInfo":      map[string]string{"name": "e2e", "version": "0"},
+		"capabilities":    map[string]any{"elicitation": map[string]any{"form": map[string]any{}}},
+	}})
+	srv.read(t)
+	srv.send(t, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	srv.send(t, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{
+		"name": "roady_plan", "arguments": map[string]any{"action": "approve"},
+	}})
+
+	var prompt struct {
+		Method string `json:"method"`
+	}
+	if err := json.Unmarshal(srv.read(t), &prompt); err != nil || prompt.Method != "elicitation/create" {
+		t.Fatalf("expected an elicitation request, got %+v (%v)", prompt, err)
+	}
+	var response struct {
+		ID     int    `json:"id"`
+		Method string `json:"method"`
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	raw := srv.read(t)
+	if err := json.Unmarshal(raw, &response); err == nil && response.Method == "notifications/cancelled" {
+		response.Method = ""
+		raw = srv.read(t)
+	}
+	if err := json.Unmarshal(raw, &response); err != nil || response.ID != 2 || !response.Result.IsError ||
+		len(response.Result.Content) != 1 || !strings.Contains(response.Result.Content[0].Text, "timed out") ||
+		!strings.Contains(response.Result.Content[0].Text, "Run `roady plan approve`") {
+		t.Fatalf("expected a tool error with the CLI fallback, got %s (%v)", raw, err)
+	}
+	out, err := exec.Command(bin, "status", "-C", dir).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Plan status: pending") {
+		t.Fatalf("plan must remain pending after a timeout: %s (%v)", out, err)
+	}
+}
+
 func roadyBinary(t *testing.T) string {
 	t.Helper()
 	bin, _ := filepath.Abs("../../dist/roady")
@@ -142,9 +189,27 @@ func (p *mcpPeer) call(t *testing.T, id int, inputResponses map[string]any) json
 	if inputResponses != nil {
 		params["inputResponses"] = inputResponses
 	}
-	if err := p.in.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}); err != nil {
+	p.send(t, map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params})
+	raw := p.read(t)
+	var resp struct {
+		Result json.RawMessage `json:"result"`
+		Error  json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || resp.Error != nil {
+		t.Fatalf("response %s: %v", raw, err)
+	}
+	return resp.Result
+}
+
+func (p *mcpPeer) send(t *testing.T, msg map[string]any) {
+	t.Helper()
+	if err := p.in.Encode(msg); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (p *mcpPeer) read(t *testing.T) []byte {
+	t.Helper()
 	done := make(chan bool, 1)
 	go func() { done <- p.out.Scan() }()
 	select {
@@ -155,14 +220,7 @@ func (p *mcpPeer) call(t *testing.T, id int, inputResponses map[string]any) json
 	case <-time.After(20 * time.Second):
 		t.Fatal("roady mcp did not answer")
 	}
-	var resp struct {
-		Result json.RawMessage `json:"result"`
-		Error  json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(p.out.Bytes(), &resp); err != nil || resp.Error != nil {
-		t.Fatalf("response %s: %v", p.out.Bytes(), err)
-	}
-	return resp.Result
+	return p.out.Bytes()
 }
 
 func (p *mcpPeer) stop() {

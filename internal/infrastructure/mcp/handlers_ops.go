@@ -95,6 +95,8 @@ type GetSnapshotArgs struct {
 
 // TasksArgs filters the task list behind roady_task list.
 type TasksArgs struct {
+	Due         string `json:"due,omitempty"`
+	SortDue     bool   `json:"sort_due,omitempty"`
 	Status      string `json:"status,omitempty" jsonschema:"description=Which tasks to return: ready (unlocked + pending), in_progress, blocked, unassigned, or all. Defaults to ready.,enum=ready,enum=in_progress,enum=blocked,enum=unassigned,enum=all"`
 	Assignee    string `json:"assignee,omitempty" jsonschema:"description=Only return tasks assigned to this person or agent. Matched case-insensitively. Ignored when status is unassigned."`
 	Limit       int    `json:"limit,omitempty" jsonschema:"description=Maximum tasks to return. Defaults to 50 and is capped at 200."`
@@ -662,6 +664,10 @@ func (s *Server) handleTasks(ctx context.Context, args TasksArgs) (any, error) {
 		tasks = filterByAssignee(tasks, args.Assignee)
 	}
 
+	tasks, err = project.SelectByDue(tasks, args.Due, args.SortDue, time.Local)
+	if err != nil {
+		return mcpErr(err.Error()), nil
+	}
 	return paginateTasks(status, tasks, args.Offset, args.Limit, args.Detail), nil
 }
 

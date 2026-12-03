@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/felixgeelhaar/roady/internal/infrastructure/wiring"
 	"github.com/felixgeelhaar/roady/pkg/application"
@@ -19,6 +20,7 @@ import (
 var (
 	statusFilter   string
 	priorityFilter string
+	statusDue      string
 	readyOnly      bool
 	blockedOnly    bool
 	activeOnly     bool
@@ -69,12 +71,14 @@ type planJSONOutput struct {
 }
 
 type taskJSONOutput struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Status   string `json:"status"`
-	Priority string `json:"priority"`
-	Origin   string `json:"origin,omitempty"`
-	Unlocked bool   `json:"unlocked,omitempty"`
+	ID        string           `json:"id"`
+	Title     string           `json:"title"`
+	Status    string           `json:"status"`
+	Priority  string           `json:"priority"`
+	Origin    string           `json:"origin,omitempty"`
+	DueDate   planning.DueDate `json:"due_date,omitempty"`
+	DueStatus string           `json:"due_status,omitempty"`
+	Unlocked  bool             `json:"unlocked,omitempty"`
 }
 
 type driftJSONOutput struct {
@@ -83,6 +87,9 @@ type driftJSONOutput struct {
 }
 
 func runStatusCmd(cmd *cobra.Command, args []string) error {
+	if err := planning.ValidateDueFilter(statusDue); err != nil {
+		return err
+	}
 	if hint, ok := emptyStateHintForCurrentDir(); ok {
 		if statusJSON {
 			return writeEmptyStateJSON(cmd, hint)
@@ -168,16 +175,19 @@ func outputStatusJSON(productSpec *spec.ProductSpec, plan *planning.Plan, state 
 		}
 
 		// Filter and include tasks
+		now := time.Now()
 		filteredTasks := filterTasks(plan.Tasks, state)
 		for _, t := range filteredTasks {
 			status := getTaskStatus(t.ID, state)
 			planOutput.Items = append(planOutput.Items, taskJSONOutput{
-				ID:       t.ID,
-				Title:    t.Title,
-				Status:   string(status),
-				Priority: string(t.Priority),
-				Origin:   string(t.NormalisedOrigin()),
-				Unlocked: isTaskUnlocked(t, state, plan),
+				ID:        t.ID,
+				Title:     t.Title,
+				Status:    string(status),
+				Priority:  string(t.Priority),
+				Origin:    string(t.NormalisedOrigin()),
+				DueDate:   t.DueDate,
+				DueStatus: t.DueDate.Status(now, status),
+				Unlocked:  isTaskUnlocked(t, state, plan),
 			})
 		}
 
@@ -244,6 +254,7 @@ func outputStatusText(cmd *cobra.Command, productSpec *spec.ProductSpec, plan *p
 	// Sort filtered tasks
 	sortedTasks := sortTasks(filteredTasks, state)
 
+	now := time.Now()
 	for _, t := range sortedTasks {
 		status := getTaskStatus(t.ID, state)
 		prefix := getStatusPrefix(status)
@@ -262,6 +273,9 @@ func outputStatusText(cmd *cobra.Command, productSpec *spec.ProductSpec, plan *p
 			} else {
 				marker += fmt.Sprintf(" from %s", t.Source.Doc)
 			}
+		}
+		if label := t.DueDate.Label(t.DueDate.Status(now, status)); label != "" {
+			marker += " — " + label
 		}
 		fmt.Printf("%s [%-11s] %-40s (Priority: %s)%s\n", prefix, status, t.Title, t.Priority, marker)
 	}
@@ -307,8 +321,12 @@ func filterTasks(tasks []planning.Task, state *planning.ExecutionState) []planni
 		}
 	}
 
+	now := time.Now()
 	for _, t := range tasks {
 		status := getTaskStatus(t.ID, state)
+		if statusDue != "" && t.DueDate.Status(now, status) != statusDue {
+			continue
+		}
 
 		// Apply shortcut flags
 		if readyOnly {
@@ -460,7 +478,7 @@ func containsPriority(priorities []planning.TaskPriority, p planning.TaskPriorit
 
 // hasActiveFilters returns true if any filter is active
 func hasActiveFilters() bool {
-	return statusFilter != "" || priorityFilter != "" || readyOnly || blockedOnly || activeOnly
+	return statusFilter != "" || priorityFilter != "" || statusDue != "" || readyOnly || blockedOnly || activeOnly
 }
 
 func outputSnapshot(services *wiring.AppServices, jsonOut bool) error {
@@ -531,6 +549,7 @@ func init() {
 		"Filter by status (pending,blocked,in_progress,done,verified)")
 	statusCmd.Flags().StringVarP(&priorityFilter, "priority", "p", "",
 		"Filter by priority (high,medium,low)")
+	statusCmd.Flags().StringVar(&statusDue, "due", "", "Filter unfinished tasks by deadline: upcoming or overdue")
 	statusCmd.Flags().BoolVar(&readyOnly, "ready", false,
 		"Show only tasks ready to start (unlocked + pending)")
 	statusCmd.Flags().BoolVar(&blockedOnly, "blocked", false,

@@ -2,10 +2,16 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	mcpserver "go.klarlabs.de/mcp/server"
 )
+
+// Keep this below the tool handler timeout so clients receive the CLI fallback
+// while the tool call can still return a result.
+const approvalTimeout = 15 * time.Second
 
 // Decisions — approving or rejecting a plan, accepting drift, re-baselining
 // the spec — and destructive operations are available over MCP, but an agent
@@ -21,6 +27,9 @@ type confirmFunc func(ctx context.Context, message string) error
 
 // elicitConfirm asks through the client's elicitation support.
 func elicitConfirm(ctx context.Context, message string) error {
+	ctx, cancel := context.WithTimeout(ctx, approvalTimeout)
+	defer cancel()
+
 	e := mcpserver.ElicitFromContext(ctx)
 	res, err := e.Elicit(ctx, &mcpserver.ElicitRequest{
 		Message: message,
@@ -36,8 +45,14 @@ func elicitConfirm(ctx context.Context, message string) error {
 			"required": []string{"approve"},
 		},
 	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("timed out waiting for your confirmation")
+	}
 	if err != nil {
-		return fmt.Errorf("this client cannot ask you to confirm (%v)", err)
+		return fmt.Errorf("could not get confirmation: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if res.Action != "accept" {
 		return fmt.Errorf("you %sd the request", res.Action)

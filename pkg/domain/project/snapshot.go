@@ -29,6 +29,8 @@ type TaskSummary struct {
 	Status      planning.TaskStatus
 	Priority    planning.TaskPriority
 	Owner       string
+	DueDate     planning.DueDate `json:"due_date,omitempty"`
+	DueStatus   string           `json:"due_status,omitempty"`
 	DependsOn   []string
 	IsBlocked   bool
 	IsUnlocked  bool
@@ -116,6 +118,7 @@ func (c *Coordinator) GetTaskSummaries(ctx context.Context) ([]TaskSummary, erro
 		return nil, ErrNoState
 	}
 
+	now := time.Now()
 	summaries := make([]TaskSummary, 0, len(plan.Tasks))
 
 	for _, task := range plan.Tasks {
@@ -129,6 +132,8 @@ func (c *Coordinator) GetTaskSummaries(ctx context.Context) ([]TaskSummary, erro
 			Status:      status,
 			Priority:    task.Priority,
 			Owner:       result.Owner,
+			DueDate:     task.DueDate,
+			DueStatus:   task.DueDate.Status(now, status),
 			DependsOn:   task.DependsOn,
 			IsBlocked:   status.IsBlocked(),
 			IsUnlocked:  status.IsPending() && isUnlocked(task, state, c.externalResolver),

@@ -27,6 +27,7 @@ type AddTask struct {
 	Before   []string
 	Priority string
 	Estimate string
+	DueDate  *string
 	Check    *planning.Check
 	// Goal attaches the task to a roadmap goal. With no requirement,
 	// feature or --after to place it, the task is unplanned work.
@@ -58,7 +59,7 @@ func AddTaskDoc(plan *planning.Plan, a AddTask) (CaptureDoc, string, error) {
 		}
 	}
 
-	ct := CaptureTask{ID: id, Title: &title}
+	ct := CaptureTask{ID: id, Title: &title, DueDate: a.DueDate}
 	if a.Goal != "" {
 		ct.Goal = strPtr(a.Goal)
 	}
@@ -122,6 +123,7 @@ type EditTask struct {
 	Description *string
 	Priority    *string
 	Estimate    *string
+	DueDate     *string
 	DependsOn   *[]string // replaces the list
 	AddDeps     []string
 	DropDeps    []string
@@ -135,7 +137,7 @@ func EditTaskDoc(plan *planning.Plan, id string, e EditTask) (CaptureDoc, error)
 	if !ok {
 		return CaptureDoc{}, fmt.Errorf("no task %q", id)
 	}
-	ct := CaptureTask{ID: id, Title: e.Title, Description: e.Description, Priority: e.Priority, Estimate: e.Estimate, Check: e.Check}
+	ct := CaptureTask{ID: id, Title: e.Title, Description: e.Description, Priority: e.Priority, Estimate: e.Estimate, DueDate: e.DueDate, Check: e.Check}
 	if e.DependsOn != nil || len(e.AddDeps) > 0 || len(e.DropDeps) > 0 {
 		deps := append([]string{}, t.DependsOn...)
 		if e.DependsOn != nil {
