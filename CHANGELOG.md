@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-03
+
+### Added
+
+- Set task due dates in the CLI and MCP, then filter and sort tasks by deadline
+  (#151).
+- Defer work that blocks a milestone by rewiring dependencies with
+  `roady capture --reason` or the MCP capture tool. The reason is recorded in
+  the decision log (#144).
+
+### Fixed
+
+- MCP approval requests time out with a CLI fallback when the client does
+  not answer (#149).
+
+### Security
+
+- Update website dependencies and standardize the full-repository and
+  changed-file scans on the official Nox action (#134, #135, #150).
+
 ## [0.29.1] - 2026-11-24
 
 A dependency security fix, and the Homebrew cask stops warning on every
