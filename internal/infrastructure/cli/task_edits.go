@@ -20,6 +20,7 @@ var (
 
 	addID, addReq, addFeature, addDesc, addPriority, addEstimate string
 	addAfter, addBefore                                          []string
+	addDue, editDue                                              string
 	addGoal                                                      string
 	addCheckRun, addCheckManual                                  string
 
@@ -115,9 +116,13 @@ task-<title>, or --id. Adding the same title again changes nothing.`,
 		if err != nil {
 			return err
 		}
+		var due *string
+		if cmd.Flags().Changed("due") {
+			due = &addDue
+		}
 		doc, id, err := application.AddTaskDoc(plan, application.AddTask{
 			Title: args[0], ID: addID, Description: addDesc, Requirement: addReq, Feature: addFeature,
-			After: addAfter, Before: addBefore, Priority: addPriority, Estimate: addEstimate, Check: check, Goal: addGoal,
+			After: addAfter, Before: addBefore, Priority: addPriority, Estimate: addEstimate, DueDate: due, Check: check, Goal: addGoal,
 		})
 		if err != nil {
 			return err
@@ -160,6 +165,9 @@ recorded as an override.`,
 		}
 		if flags.Changed("estimate") {
 			e.Estimate = &editEstimate
+		}
+		if flags.Changed("due") {
+			e.DueDate = &editDue
 		}
 		if flags.Changed("depends-on") {
 			deps := append([]string{}, editDependsOn...)
@@ -231,6 +239,7 @@ func init() {
 	f.StringSliceVar(&addAfter, "after", nil, "Tasks this one depends on (comma-separated or repeated)")
 	f.StringSliceVar(&addBefore, "before", nil, "Tasks that should depend on this one")
 	f.StringVarP(&addPriority, "priority", "p", "", "low, medium or high")
+	f.StringVar(&addDue, "due", "", "Due date (YYYY-MM-DD, through the local day) or RFC3339 timestamp")
 	f.StringVar(&addEstimate, "estimate", "", "Estimate, e.g. 4h or 2d")
 	f.StringVar(&addCheckRun, "check-run", "", "Acceptance check: a command that exits 0 when done")
 	f.StringVar(&addCheckManual, "check-manual", "", "Acceptance check a person confirms")
@@ -239,6 +248,7 @@ func init() {
 	f.StringVar(&editTitle, "title", "", "New title")
 	f.StringVarP(&editDesc, "description", "d", "", "New description")
 	f.StringVarP(&editPriority, "priority", "p", "", "low, medium or high")
+	f.StringVar(&editDue, "due", "", "Due date (YYYY-MM-DD) or RFC3339 timestamp; empty clears")
 	f.StringVar(&editEstimate, "estimate", "", "New estimate")
 	f.StringSliceVar(&editDependsOn, "depends-on", nil, "Replace the dependencies (empty to clear)")
 	f.StringSliceVar(&editAddDep, "add-dep", nil, "Add dependencies")

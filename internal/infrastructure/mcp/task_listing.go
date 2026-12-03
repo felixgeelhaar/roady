@@ -3,6 +3,7 @@ package mcp
 import (
 	"fmt"
 
+	"github.com/felixgeelhaar/roady/pkg/domain/planning"
 	"github.com/felixgeelhaar/roady/pkg/domain/project"
 )
 
@@ -31,14 +32,16 @@ const (
 // and a caller listing tasks almost always wants to identify one, then read
 // that one in full.
 type taskView struct {
-	ID         string   `json:"id"`
-	Title      string   `json:"title"`
-	Status     string   `json:"status"`
-	Priority   string   `json:"priority,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	DependsOn  []string `json:"depends_on,omitempty"`
-	IsBlocked  bool     `json:"is_blocked,omitempty"`
-	IsUnlocked bool     `json:"is_unlocked,omitempty"`
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	Status     string           `json:"status"`
+	Priority   string           `json:"priority,omitempty"`
+	DueDate    planning.DueDate `json:"due_date,omitempty"`
+	DueStatus  string           `json:"due_status,omitempty"`
+	Owner      string           `json:"owner,omitempty"`
+	DependsOn  []string         `json:"depends_on,omitempty"`
+	IsBlocked  bool             `json:"is_blocked,omitempty"`
+	IsUnlocked bool             `json:"is_unlocked,omitempty"`
 	// Accepted marks a done task taken as done without verification.
 	Accepted bool `json:"accepted,omitempty"`
 
@@ -144,6 +147,8 @@ func projectTask(t project.TaskSummary, detail bool) taskView {
 		Status:     string(t.Status),
 		Priority:   string(t.Priority),
 		Owner:      t.Owner,
+		DueDate:    t.DueDate,
+		DueStatus:  t.DueStatus,
 		DependsOn:  t.DependsOn,
 		IsBlocked:  t.IsBlocked,
 		IsUnlocked: t.IsUnlocked,

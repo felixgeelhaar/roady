@@ -62,6 +62,9 @@ func (r *PlanReconciler) Reconcile(existing *Plan, proposedTasks []Task, opts Re
 		}
 		// Task already exists - use the proposed structure.
 		// Execution state (Status/Path) is persisted separately in state.json.
+		if proposed.DueDate == "" {
+			proposed.DueDate = currentTaskState[proposed.ID].DueDate
+		}
 		delete(currentTaskState, proposed.ID)
 		newPlan.Tasks = append(newPlan.Tasks, proposed)
 	}

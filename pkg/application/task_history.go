@@ -109,6 +109,9 @@ func describeTask(t map[string]any) string {
 	if e := metaString(t, "estimate"); e != "" {
 		parts = append(parts, "estimate "+e)
 	}
+	if due := metaString(t, "due_date"); due != "" {
+		parts = append(parts, "due "+due)
+	}
 	return strings.Join(parts, ", ")
 }
 

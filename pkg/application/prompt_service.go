@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/felixgeelhaar/roady/pkg/domain"
 	"github.com/felixgeelhaar/roady/pkg/domain/drift"
@@ -216,13 +217,18 @@ func (s *PromptService) QueryProject(_ context.Context, question string) (*promp
 		}
 	}
 	if plan != nil {
+		now := time.Now()
 		b.WriteString("\nTasks:\n")
 		for _, t := range plan.Tasks {
-			status := "pending"
+			status := planning.StatusPending
 			if state != nil {
-				status = string(state.GetTaskStatus(t.ID))
+				status = state.GetTaskStatus(t.ID)
 			}
-			fmt.Fprintf(&b, "- [%s] %s (%s)\n", t.ID, t.Title, status)
+			fmt.Fprintf(&b, "- [%s] %s (%s)", t.ID, t.Title, status)
+			if label := t.DueDate.Label(t.DueDate.Status(now, status)); label != "" {
+				fmt.Fprintf(&b, " — %s", label)
+			}
+			b.WriteByte('\n')
 		}
 	}
 

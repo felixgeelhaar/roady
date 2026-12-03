@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/felixgeelhaar/roady/pkg/domain/planning"
 	"github.com/felixgeelhaar/roady/pkg/domain/project"
@@ -10,8 +11,10 @@ import (
 )
 
 var (
-	taskListStatus string
-	taskListLimit  int
+	taskListStatus  string
+	taskListLimit   int
+	taskListDue     string
+	taskListSortDue bool
 )
 
 // taskListCmd is the command agents reach for first. Before it existed,
@@ -51,6 +54,10 @@ var taskListCmd = &cobra.Command{
 		if err != nil {
 			return MapError(fmt.Errorf("list tasks: %w", err))
 		}
+		tasks, err = project.SelectByDue(tasks, taskListDue, taskListSortDue, time.Local)
+		if err != nil {
+			return err
+		}
 		total := len(tasks)
 		if taskListLimit > 0 && total > taskListLimit {
 			tasks = tasks[:taskListLimit]
@@ -62,7 +69,11 @@ var taskListCmd = &cobra.Command{
 		out := cmd.OutOrStdout()
 		_, _ = fmt.Fprintf(out, "%s: %d\n", title, total)
 		for _, t := range tasks {
-			_, _ = fmt.Fprintf(out, "  %-12s %-32s %s\n", "["+listStatus(t)+"]", t.ID, t.Title)
+			title := t.Title
+			if label := t.DueDate.Label(t.DueStatus); label != "" {
+				title += " — " + label
+			}
+			_, _ = fmt.Fprintf(out, "  %-12s %-32s %s\n", "["+listStatus(t)+"]", t.ID, title)
 		}
 		if total == 0 {
 			_, _ = fmt.Fprintln(out, "  (none)")
@@ -78,6 +89,8 @@ func init() {
 	taskListCmd.Flags().StringVar(&taskListStatus, "status", "all", "all, ready, pending, in_progress, blocked, done (awaiting verification), accepted, verified or unassigned")
 	taskListCmd.Flags().IntVar(&taskListLimit, "limit", 50, "Show at most this many (0 for all)")
 	taskListCmd.Flags().BoolVar(&taskQueryJSON, "json", false, "Output in JSON format")
+	taskListCmd.Flags().StringVar(&taskListDue, "due", "", "Filter unfinished tasks by deadline: upcoming or overdue")
+	taskListCmd.Flags().BoolVar(&taskListSortDue, "sort-due", false, "Sort by earliest deadline, with undated tasks last")
 	taskCmd.AddCommand(taskListCmd)
 }
 

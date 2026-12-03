@@ -11,6 +11,7 @@ import (
 
 var nextJSON bool
 var nextOwner string
+var nextSortDue bool
 
 var nextCmd = &cobra.Command{
 	Use:   "next",
@@ -37,7 +38,7 @@ their plan on their own; showing it to them is what keeps them on it.
 		if owner == "" {
 			owner = resolveCurrentOwner(gitConfigUserName)
 		}
-		brief, err := svc.Brief(cmd.Context(), owner)
+		brief, err := svc.BriefWithDueOrder(cmd.Context(), owner, nextSortDue)
 		if err != nil {
 			return MapError(err)
 		}
@@ -54,5 +55,6 @@ their plan on their own; showing it to them is what keeps them on it.
 func init() {
 	nextCmd.Flags().BoolVar(&nextJSON, "json", false, "Print the brief as JSON")
 	nextCmd.Flags().StringVar(&nextOwner, "owner", "", "Brief for this owner instead of you")
+	nextCmd.Flags().BoolVar(&nextSortDue, "sort-due", false, "Suggest ready tasks by earliest deadline")
 	RootCmd.AddCommand(nextCmd)
 }
