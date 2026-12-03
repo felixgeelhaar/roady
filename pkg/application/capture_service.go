@@ -86,6 +86,7 @@ type CaptureTask struct {
 	Description *string         `json:"description,omitempty" yaml:"description,omitempty"`
 	Priority    *string         `json:"priority,omitempty" yaml:"priority,omitempty" jsonschema:"description=low, medium or high"`
 	Estimate    *string         `json:"estimate,omitempty" yaml:"estimate,omitempty"`
+	DueDate     *string         `json:"due_date,omitempty" yaml:"due_date,omitempty" jsonschema:"description=YYYY-MM-DD (due through that local day) or RFC3339 with offset; empty string clears"`
 	DependsOn   *[]string       `json:"depends_on,omitempty" yaml:"depends_on,omitempty" jsonschema:"description=IDs of tasks this one depends on (replaces the current list)"`
 	FeatureID   *string         `json:"feature_id,omitempty" yaml:"feature_id,omitempty" jsonschema:"description=Feature the task belongs to"`
 	Requirement *string         `json:"requirement,omitempty" yaml:"requirement,omitempty" jsonschema:"description=Requirement the task serves; implies its feature"`
@@ -569,6 +570,15 @@ func (s *CaptureService) applyTasks(tasks []CaptureTask, sp *spec.ProductSpec, p
 			result.Rejected = append(result.Rejected, CaptureRejection{Item: item, Reason: statusTitleReason(*ct.Title, id)})
 			continue
 		}
+		var dueDate planning.DueDate
+		if ct.DueDate != nil {
+			var err error
+			dueDate, err = planning.ParseDueDate(*ct.DueDate)
+			if err != nil {
+				result.Rejected = append(result.Rejected, CaptureRejection{Item: item, Reason: err.Error()})
+				continue
+			}
+		}
 		ti := taskIndex(plan, id)
 		if ti < 0 {
 			if ct.Title == nil || strings.TrimSpace(*ct.Title) == "" {
@@ -587,6 +597,9 @@ func (s *CaptureService) applyTasks(tasks []CaptureTask, sp *spec.ProductSpec, p
 			task.Priority = planning.TaskPriority(*ct.Priority)
 		}
 		setStr(&task.Estimate, ct.Estimate)
+		if ct.DueDate != nil {
+			task.DueDate = dueDate
+		}
 		if ct.DependsOn != nil {
 			task.DependsOn = append([]string{}, (*ct.DependsOn)...)
 		}

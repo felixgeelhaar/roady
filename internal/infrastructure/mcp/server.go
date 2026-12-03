@@ -283,7 +283,7 @@ func (s *Server) registerTools() {
 		Handler(s.handleNext)
 
 	s.tool("roady_capture").
-		Description("Record goals, decisions, features, requirements and tasks, one or many, upserted by id (omitted fields keep their value). A requirement gets task-<id>. All or nothing; each rejection is returned. dry_run previews. The CLI's add, edit, split, move and decide are shortcuts for this.").
+		Description("Record goals, decisions, features, requirements and tasks, one or many, upserted by id (omitted fields keep their value). A requirement gets task-<id>. All or nothing; each rejection is returned. dry_run previews. To defer work, replace the depends_on lists of all affected tasks in one call and use reason to record why. The CLI's add, edit, split, move and decide are shortcuts for this.").
 		Handler(s.handleCapture)
 
 	s.tool("roady_goal").
@@ -451,6 +451,7 @@ func (fi *FlexInt) UnmarshalJSON(data []byte) error {
 
 // StatusArgs defines filter parameters for roady_status tool
 type StatusArgs struct {
+	Due         string   `json:"due,omitempty" jsonschema:"description=Filter unfinished tasks: upcoming or overdue"`
 	Stats       FlexBool `json:"stats,omitempty" jsonschema:"description=Return the adoption numbers (roady stats) instead"`
 	Status      string   `json:"status,omitempty" jsonschema:"description=Comma-separated: pending,blocked,in_progress,done,verified"`
 	Priority    string   `json:"priority,omitempty" jsonschema:"description=Comma-separated: high,medium,low"`
@@ -521,6 +522,9 @@ func (s *Server) handleDetectDrift(ctx context.Context, args DetectDriftArgs) (a
 }
 
 func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error) {
+	if err := planning.ValidateDueFilter(args.Due); err != nil {
+		return mcpErr(err.Error()), nil
+	}
 	if args.Stats {
 		svc, err := s.servicesForPath(args.ProjectPath, args.Project)
 		if err != nil {
@@ -577,6 +581,7 @@ func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error)
 	}
 
 	// Filter tasks
+	now := time.Now()
 	var filtered []planning.Task
 	for _, t := range plan.Tasks {
 		status := planning.StatusPending
@@ -584,6 +589,9 @@ func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error)
 			status = res.Status
 		}
 
+		if args.Due != "" && t.DueDate.Status(now, status) != args.Due {
+			continue
+		}
 		// Apply shortcut flags
 		if bool(args.Ready) {
 			if status != planning.StatusPending || !isTaskUnlockedByDeps(t, state) {
@@ -632,12 +640,14 @@ func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error)
 	// JSON output
 	if bool(args.JSON) {
 		type taskOutput struct {
-			ID       string `json:"id"`
-			Title    string `json:"title"`
-			Status   string `json:"status"`
-			Priority string `json:"priority"`
-			Owner    string `json:"owner,omitempty"`
-			Unlocked bool   `json:"unlocked,omitempty"`
+			ID        string           `json:"id"`
+			Title     string           `json:"title"`
+			Status    string           `json:"status"`
+			Priority  string           `json:"priority"`
+			Owner     string           `json:"owner,omitempty"`
+			DueDate   planning.DueDate `json:"due_date,omitempty"`
+			DueStatus string           `json:"due_status,omitempty"`
+			Unlocked  bool             `json:"unlocked,omitempty"`
 		}
 
 		tasks := make([]taskOutput, 0, len(filtered))
@@ -649,12 +659,14 @@ func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error)
 				owner = res.Owner
 			}
 			tasks = append(tasks, taskOutput{
-				ID:       t.ID,
-				Title:    t.Title,
-				Status:   string(status),
-				Priority: string(t.Priority),
-				Owner:    owner,
-				Unlocked: status == planning.StatusPending && isTaskUnlockedByDeps(t, state),
+				ID:        t.ID,
+				Title:     t.Title,
+				Status:    string(status),
+				Priority:  string(t.Priority),
+				Owner:     owner,
+				DueDate:   t.DueDate,
+				DueStatus: t.DueDate.Status(now, status),
+				Unlocked:  status == planning.StatusPending && isTaskUnlockedByDeps(t, state),
 			})
 		}
 
@@ -690,7 +702,7 @@ func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error)
 		statusStr += "\n\n" + strings.TrimRight(nd, "\n")
 	}
 
-	if len(statusFilters) > 0 || len(priorityFilters) > 0 || bool(args.Ready) || bool(args.Blocked) || bool(args.Active) {
+	if args.Due != "" || len(statusFilters) > 0 || len(priorityFilters) > 0 || bool(args.Ready) || bool(args.Blocked) || bool(args.Active) {
 		statusStr += fmt.Sprintf("\n\nFiltered Tasks: %d", len(filtered))
 		for _, t := range filtered {
 			status := planning.StatusPending
@@ -698,6 +710,19 @@ func (s *Server) handleStatus(ctx context.Context, args StatusArgs) (any, error)
 				status = res.Status
 			}
 			statusStr += fmt.Sprintf("\n- [%s] %s (%s)", status, t.Title, t.Priority)
+			if label := t.DueDate.Label(t.DueDate.Status(now, status)); label != "" {
+				statusStr += " — " + label
+			}
+		}
+	} else {
+		var deadlines []string
+		for _, t := range filtered {
+			if due := t.DueDate.Status(now, state.GetTaskStatus(t.ID)); due != "" {
+				deadlines = append(deadlines, fmt.Sprintf("- %s (%s) — %s", t.Title, t.ID, t.DueDate.Label(due)))
+			}
+		}
+		if len(deadlines) > 0 {
+			statusStr += "\n\nDeadlines:\n" + strings.Join(deadlines, "\n")
 		}
 	}
 
@@ -834,6 +859,7 @@ type CaptureArgs struct {
 	Features    []application.CaptureFeature  `json:"features,omitempty" jsonschema:"description=Features to add or update; each may carry requirements"`
 	Tasks       []application.CaptureTask     `json:"tasks,omitempty" jsonschema:"description=Tasks to add or update"`
 	DryRun      bool                          `json:"dry_run,omitempty" jsonschema:"description=Report what would change without writing"`
+	Reason      string                        `json:"reason,omitempty" jsonschema:"description=Why the plan changed; recorded in the audit history"`
 	FromNotes   []string                      `json:"from_notes,omitempty" jsonschema:"description=Markdown notes (files or a directory) to turn into a capture document: returns a prompt and writes nothing"`
 	Actor       string                        `json:"actor,omitempty" jsonschema:"description=Who is capturing (defaults to ai-agent)"`
 	ProjectPath string                        `json:"project_path,omitempty" jsonschema:"description=Project directory (default: server root)"`
@@ -861,7 +887,7 @@ func (s *Server) handleCapture(ctx context.Context, args CaptureArgs) (any, erro
 		actor = "ai-agent"
 	}
 	result, err := svc.Capture.Capture(application.CaptureDoc{Decisions: args.Decisions, Goals: args.Goals, Features: args.Features, Tasks: args.Tasks},
-		application.CaptureOptions{Actor: actor, DryRun: args.DryRun, Origin: planning.OriginAI})
+		application.CaptureOptions{Actor: actor, DryRun: args.DryRun, Origin: planning.OriginAI, Note: strings.TrimSpace(args.Reason)})
 	if err != nil {
 		return mcpErr(fmt.Sprintf("Failed to capture: %v", err)), nil
 	}
@@ -916,16 +942,18 @@ func (s *Server) handlePlanImport(ctx context.Context, args PlanImportArgs) (any
 		return mcpErr(fmt.Sprintf("Failed to import plan: %v", err)), nil
 	}
 	return map[string]any{
-		"format":       imp.Format,
-		"title":        imp.Title,
-		"steps":        len(imp.Doc.Tasks),
-		"skipped_done": imp.Skipped,
-		"result":       result,
+		"format":          imp.Format,
+		"title":           imp.Title,
+		"steps":           len(imp.Doc.Tasks),
+		"skipped_done":    imp.Skipped,
+		"skipped_bullets": imp.SkippedBullets,
+		"result":          result,
 	}, nil
 }
 
 // NextArgs selects whose brief to build.
 type NextArgs struct {
+	SortDue     bool   `json:"sort_due,omitempty" jsonschema:"description=Suggest ready tasks by earliest deadline"`
 	Owner       string `json:"owner,omitempty" jsonschema:"description=Whose task to brief on (defaults to ai-agent, the owner MCP transitions record)"`
 	ProjectPath string `json:"project_path,omitempty" jsonschema:"description=Project directory (default: server root)"`
 	Project     string `json:"project,omitempty" jsonschema:"description=Sub-project in .roady/projects (default: root)"`
@@ -940,7 +968,7 @@ func (s *Server) handleNext(ctx context.Context, args NextArgs) (any, error) {
 	if owner == "" {
 		owner = "ai-agent"
 	}
-	brief, err := svc.Task.Brief(ctx, owner)
+	brief, err := svc.Task.BriefWithDueOrder(ctx, owner, args.SortDue)
 	if err != nil {
 		return mcpErr(fmt.Sprintf("Failed to build the brief: %v", err)), nil
 	}

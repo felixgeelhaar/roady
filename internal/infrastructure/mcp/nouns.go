@@ -80,6 +80,8 @@ type TaskArgs struct {
 	DryRun    bool     `json:"dry_run,omitempty" jsonschema:"description=dispatch: build the brief without claiming"`
 	Status    string   `json:"status,omitempty" jsonschema:"description=list: ready (default), in_progress, blocked, done (awaiting verification), accepted, verified, unassigned or all"`
 	Owner     string   `json:"owner,omitempty" jsonschema:"description=list: only this owner's tasks"`
+	Due       string   `json:"due,omitempty" jsonschema:"description=list: upcoming or overdue unfinished tasks"`
+	SortDue   bool     `json:"sort_due,omitempty" jsonschema:"description=list: earliest deadline first; undated tasks last"`
 	Limit     int      `json:"limit,omitempty" jsonschema:"description=list: page size"`
 	Offset    int      `json:"offset,omitempty" jsonschema:"description=list: page start"`
 	scope
@@ -114,7 +116,7 @@ func (s *Server) handleTask(ctx context.Context, a TaskArgs) (any, error) {
 	case a.Action == "renew":
 		return s.handleRenewClaim(a)
 	case a.Action == "list":
-		return s.handleTasks(ctx, TasksArgs{Status: a.Status, Assignee: a.Owner, Limit: a.Limit, Offset: a.Offset,
+		return s.handleTasks(ctx, TasksArgs{Status: a.Status, Assignee: a.Owner, Limit: a.Limit, Offset: a.Offset, Due: a.Due, SortDue: a.SortDue,
 			ProjectPath: a.ProjectPath, Project: a.Project})
 	}
 	return actionError("roady_task", a.Action)

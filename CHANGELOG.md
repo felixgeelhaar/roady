@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-11-24
+
+A dependency security fix, and the Homebrew cask stops warning on every
+`brew` command.
+
+### Security
+
+- Bump `github.com/gorilla/websocket` from v1.5.3 to
+  v1.5.4-0.20240701034025-d67f41855da4 for GO-2026-6278 (#147).
+
+### Fixed
+
+- The Homebrew cask removes the Gatekeeper quarantine with declarative
+  `postflight_steps` instead of a raw Ruby `postflight` block, which
+  Homebrew deprecated: every `brew` command printed a deprecation warning
+  for the cask (#146).
+
+## [0.29.0] - 2026-11-21
+
+Gated decisions reach the user over MCP again, and plan import reads the
+plans people write without dropping their checklists or committing where they
+were imported from.
+
+### Fixed
+
+- Approving a plan, accepting drift and the other gated decisions now reach
+  the user over MCP. roady 0.28.0 was built with go.klarlabs.de/mcp v1.28.2,
+  which wrote an `input_required` result's `inputRequests` as an array;
+  the 2026-07-28 spec requires an object keyed by request id, and Claude Code
+  rejected the result as carrying "neither inputRequests nor requestState",
+  so the confirmation never appeared (#137). The dependency is now v1.30.1,
+  and an end-to-end test drives the built binary through ask, accept and
+  decline on the wire.
+- `roady plan import` reads a checklist grouped under sub-headings. A section
+  was its nearest heading only, so `### Docs` under `## Tasks` was not a
+  steps section and every item in it was dropped, while a bulleted list
+  under `## Milestones` elsewhere was imported instead: a 28-task plan came
+  in as 3 tasks (#138). A sub-heading now belongs to the section it sits in
+  (a narrative one such as `### Notes` stays narrative), and a plan that
+  marks its steps as `- [ ]` items imports those, not the plain bullets
+  beside them. The plain items left out are counted, on the CLI and as
+  `skipped_bullets` over MCP, instead of disappearing silently.
+- `roady plan import` no longer writes where a plan was imported from on your
+  machine into committed files. A plan outside the project was cited by its
+  absolute path, in the feature's description (spec.yaml) and each task's
+  source (plan.json), naming the home directory or a session's temp
+  directory (#139). It is now cited relative to the project, as `~/...` under
+  the home directory, or by file name. Re-importing a plan whose feature
+  exists no longer rewrites that feature's description: the "Imported from"
+  line is provenance, and rewriting it reset plan approval for a path-only
+  change.
+
 ## [0.28.0] - 2026-09-28
 
 Roady describes work done before or outside it: planned work committed
@@ -1693,7 +1745,8 @@ See [GitHub release notes](https://github.com/felixgeelhaar/roady/releases/tag/v
 - Resilience via `fortify` integration for filesystem retries
 - State management via `statekit` FSM for task transitions
 
-[Unreleased]: https://github.com/felixgeelhaar/roady/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/felixgeelhaar/roady/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/felixgeelhaar/roady/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/felixgeelhaar/roady/compare/v0.27.3...v0.28.0
 [0.27.3]: https://github.com/felixgeelhaar/roady/compare/v0.27.2...v0.27.3
 [0.27.2]: https://github.com/felixgeelhaar/roady/compare/v0.27.1...v0.27.2
